@@ -135,6 +135,8 @@ git clone https://github.com/senlabvisa/sen-lab-infra.git
 
 Quand le script affiche `Tout est lance.`, ouvre **http://localhost:13050** et connecte-toi avec un [compte de test](#comptes-de-test).
 
+> **Un script échoue chez toi (Windows sans bash, par exemple) ?** Tout se fait aussi à la main avec Git et Docker : voir [la méthode manuelle](#si-les-scripts-ne-marchent-pas--la-méthode-manuelle).
+
 L'arborescence obtenue — **c'est elle qui compte**, les images Docker se construisent à partir de ce dossier parent :
 
 ```
@@ -165,6 +167,62 @@ senlabvisa/
 6. `up.sh` vérifie la base et relance le seed si elle est vide
 
 **Durée :** 5 à 15 minutes la première fois selon la machine et la connexion ; environ 30 secondes ensuite grâce au cache Docker.
+
+### Si les scripts ne marchent pas : la méthode manuelle
+
+Les scripts ne font que gagner du temps : tout peut se faire **à la main, avec Git et Docker seulement**, sur macOS, Linux comme Windows. C'est la méthode de secours si `bootstrap.sh` ou `up.sh` échoue chez toi (Windows sans bash, droits, antivirus…).
+
+**macOS / Linux (Terminal)** — dans un dossier vide :
+
+```bash
+mkdir senlabvisa && cd senlabvisa
+```
+
+```bash
+for r in infra shared-types gateway auth-service users-service schools-service classes-service simulations-service attempts-service analytics-service web; do git clone https://github.com/senlabvisa/sen-lab-$r.git; done
+```
+
+```bash
+cp sen-lab-infra/docker/build-context.dockerignore .dockerignore
+```
+
+```bash
+docker compose -f sen-lab-infra/docker/docker-compose.yml up -d --build
+```
+
+**Windows (PowerShell)** — Docker Desktop installé et lancé, puis dans un dossier vide :
+
+```powershell
+mkdir senlabvisa; cd senlabvisa
+```
+
+```powershell
+"infra","shared-types","gateway","auth-service","users-service","schools-service","classes-service","simulations-service","attempts-service","analytics-service","web" | ForEach-Object { git clone "https://github.com/senlabvisa/sen-lab-$_.git" }
+```
+
+```powershell
+Copy-Item sen-lab-infra\docker\build-context.dockerignore .dockerignore
+```
+
+```powershell
+docker compose -f sen-lab-infra/docker/docker-compose.yml up -d --build
+```
+
+Patiente environ une minute après la fin de la construction, puis ouvre **http://localhost:13050**. Aucun fichier `.env` n'est nécessaire : les valeurs de développement sont intégrées au `docker-compose.yml`.
+
+Commandes utiles, à lancer depuis le dossier `senlabvisa` (identiques sous Windows) :
+
+| But | Commande |
+|---|---|
+| Voir l'état des conteneurs | `docker compose -f sen-lab-infra/docker/docker-compose.yml ps` |
+| Suivre les journaux | `docker compose -f sen-lab-infra/docker/docker-compose.yml logs -f gateway` |
+| Recréer les comptes si la connexion échoue | `docker compose -f sen-lab-infra/docker/docker-compose.yml restart users-service simulations-service` |
+| Tout arrêter (données conservées) | `docker compose -f sen-lab-infra/docker/docker-compose.yml down` |
+| Utiliser ton propre `.env` | ajoute `--env-file sen-lab-infra/.env` après le nom du fichier compose |
+
+Pour mettre à jour à la main : dans chacun des 11 dossiers `sen-lab-*`, lance `git pull`, puis relance la commande `docker compose … up -d --build` ci-dessus.
+
+> Sous Windows, clone les dépôts **après** le 2026-12-05 : avant, Git pour Windows convertissait les scripts de démarrage des services en fins de ligne Windows et les six services plantaient au lancement (`exec /docker-entrypoint.sh: no such file or directory`). C'est corrigé dans tous les dépôts.
 
 ### Mettre à jour son poste
 
@@ -408,6 +466,10 @@ Relance ensuite `./up.sh` (le site est reconstruit si `NEXT_PUBLIC_GATEWAY_URL` 
 ### Le build échoue alors que ça marche chez un collègue
 
 Les images se construisent depuis le dossier parent `senlabvisa/`. Son fichier `.dockerignore` empêche d'y embarquer les `node_modules`, `.next` et `.env` de ta machine (binaires macOS/Windows incompatibles avec Linux). Il est recopié automatiquement depuis `sen-lab-infra/docker/build-context.dockerignore` par `bootstrap.sh` et `up.sh`. Si tu lances `docker compose` à la main, passe d'abord une fois par `./up.sh`.
+
+### `exec /docker-entrypoint.sh: no such file or directory` (Windows)
+
+Les scripts de démarrage des services ont été extraits avec des fins de ligne Windows. Mets à jour les dépôts (`git pull`) : un `.gitattributes` impose désormais les fins de ligne Linux, et les images retirent elles-mêmes d'éventuels CR à la construction. Reconstruis ensuite avec `--build`.
 
 ### Le tableau de bord Traefik
 

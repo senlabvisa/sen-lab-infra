@@ -12,6 +12,10 @@ name: senlab
 #   13050 → web        (SENLAB_WEB_PORT)
 #   8080  → traefik    (SENLAB_TRAEFIK_PORT, facultatif : profil "proxy")
 #
+# Sans sen-lab-infra/.env, les valeurs par défaut (développement) s'appliquent :
+# `docker compose -f sen-lab-infra/docker/docker-compose.yml up -d --build` suffit.
+# En production, un .env avec de vrais secrets est OBLIGATOIRE (voir .env.example).
+#
 # Les services applicatifs communiquent entre eux via le réseau Docker
 # `senlab-net` (résolution DNS par nom de service).
 # =====================================================================
@@ -22,13 +26,13 @@ services:
     container_name: senlab-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:-senlab}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-in-prod}
+      POSTGRES_DB: ${POSTGRES_DB:-senlab}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-senlab} -d ${POSTGRES_DB:-senlab}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -45,11 +49,11 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3001
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      JWT_SECRET: ${JWT_SECRET}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
-      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL}
-      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-senlab}:${POSTGRES_PASSWORD:-change-me-in-prod}@postgres:5432/${POSTGRES_DB:-senlab}
+      JWT_SECRET: ${JWT_SECRET:-change-me-at-least-32-characters-long}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change-me-too-at-least-32-characters-long}
+      JWT_ACCESS_TTL: ${JWT_ACCESS_TTL:-900}
+      JWT_REFRESH_TTL: ${JWT_REFRESH_TTL:-604800}
     depends_on:
       postgres:
         condition: service_healthy
@@ -65,11 +69,11 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3002
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
-      JWT_SECRET: ${JWT_SECRET}
-      SEED_ADMIN_IDENTIFIER: ${SEED_ADMIN_IDENTIFIER}
-      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD}
-      SEED_ADMIN_FULLNAME: ${SEED_ADMIN_FULLNAME}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-senlab}:${POSTGRES_PASSWORD:-change-me-in-prod}@postgres:5432/${POSTGRES_DB:-senlab}
+      JWT_SECRET: ${JWT_SECRET:-change-me-at-least-32-characters-long}
+      SEED_ADMIN_IDENTIFIER: ${SEED_ADMIN_IDENTIFIER:-admin/root}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-admin123}
+      SEED_ADMIN_FULLNAME: ${SEED_ADMIN_FULLNAME:-Super Admin}
     depends_on:
       postgres:
         condition: service_healthy
@@ -85,8 +89,8 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3003
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=schools_svc
-      JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-senlab}:${POSTGRES_PASSWORD:-change-me-in-prod}@postgres:5432/${POSTGRES_DB:-senlab}?schema=schools_svc
+      JWT_SECRET: ${JWT_SECRET:-change-me-at-least-32-characters-long}
     depends_on:
       postgres:
         condition: service_healthy
@@ -102,8 +106,8 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3004
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=classes_svc
-      JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-senlab}:${POSTGRES_PASSWORD:-change-me-in-prod}@postgres:5432/${POSTGRES_DB:-senlab}?schema=classes_svc
+      JWT_SECRET: ${JWT_SECRET:-change-me-at-least-32-characters-long}
     depends_on:
       postgres:
         condition: service_healthy
@@ -119,8 +123,8 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3006
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=simulations_svc
-      JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-senlab}:${POSTGRES_PASSWORD:-change-me-in-prod}@postgres:5432/${POSTGRES_DB:-senlab}?schema=simulations_svc
+      JWT_SECRET: ${JWT_SECRET:-change-me-at-least-32-characters-long}
     depends_on:
       postgres:
         condition: service_healthy
@@ -136,8 +140,8 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3007
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=attempts_svc
-      JWT_SECRET: ${JWT_SECRET}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-senlab}:${POSTGRES_PASSWORD:-change-me-in-prod}@postgres:5432/${POSTGRES_DB:-senlab}?schema=attempts_svc
+      JWT_SECRET: ${JWT_SECRET:-change-me-at-least-32-characters-long}
     depends_on:
       postgres:
         condition: service_healthy
@@ -153,7 +157,7 @@ services:
     restart: unless-stopped
     environment:
       PORT: 3008
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_SECRET: ${JWT_SECRET:-change-me-at-least-32-characters-long}
       ATTEMPTS_SERVICE_URL: http://attempts-service:3007
       USERS_SERVICE_URL: http://users-service:3002
       CLASSES_SERVICE_URL: http://classes-service:3004
@@ -175,7 +179,7 @@ services:
     restart: unless-stopped
     environment:
       GATEWAY_PORT: 3010
-      JWT_SECRET: ${JWT_SECRET}
+      JWT_SECRET: ${JWT_SECRET:-change-me-at-least-32-characters-long}
       AUTH_SERVICE_URL: http://auth-service:3001
       USERS_SERVICE_URL: http://users-service:3002
       SCHOOLS_SERVICE_URL: http://schools-service:3003
@@ -202,11 +206,11 @@ services:
       args:
         # NEXT_PUBLIC_* doit être présent au BUILD pour être bakéd dans le bundle Next.
         # On utilise localhost:3010 car les appels partent du navigateur de l'hôte.
-        NEXT_PUBLIC_GATEWAY_URL: ${NEXT_PUBLIC_GATEWAY_URL}
+        NEXT_PUBLIC_GATEWAY_URL: ${NEXT_PUBLIC_GATEWAY_URL:-http://localhost:3010}
     container_name: senlab-web
     restart: unless-stopped
     environment:
-      NEXT_PUBLIC_GATEWAY_URL: ${NEXT_PUBLIC_GATEWAY_URL}
+      NEXT_PUBLIC_GATEWAY_URL: ${NEXT_PUBLIC_GATEWAY_URL:-http://localhost:3010}
       PORT: 3005
     depends_on:
       - gateway
