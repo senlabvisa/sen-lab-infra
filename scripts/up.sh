@@ -202,6 +202,18 @@ case "$cmd" in
       fi
     fi
 
+    # 4. Attend que l'API reponde vraiment : sinon une connexion tentee
+    #    aussitot echoue pendant que les services finissent de demarrer.
+    if command -v curl >/dev/null 2>&1; then
+      echo "[auto-check] Attente de l'API..."
+      waited=0
+      until curl -sf -o /dev/null "http://localhost:$API_PORT/users/health"; do
+        [ $waited -ge 120 ] && { echo "[auto-check] L'API ne repond pas apres 120 s. Verifie : ./up.sh logs gateway"; break; }
+        sleep 2; waited=$((waited+2))
+      done
+      [ $waited -lt 120 ] && echo "[auto-check] API prete (${waited}s)."
+    fi
+
     echo ""
     echo "Tout est lance."
     echo "  Web      -> http://localhost:$WEB_PORT"
