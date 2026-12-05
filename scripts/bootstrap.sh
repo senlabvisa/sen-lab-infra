@@ -25,6 +25,14 @@ PARENT_DIR="$( cd "${SCRIPT_DIR}/../.." && pwd )"
 
 cd "${PARENT_DIR}"
 
+# Met d'abord sen-lab-infra lui-même à jour, puis se relance dans sa version
+# fraîche (bash lit un script au fil de l'eau : on ne le modifie pas en cours).
+if [ "${SENLAB_BOOTSTRAP_REEXEC:-}" != "1" ] && [ -d "${SCRIPT_DIR}/../.git" ]; then
+  printf "[pull ] sen-lab-infra ... "
+  if git -C "${SCRIPT_DIR}/.." pull --ff-only >/dev/null 2>&1; then echo "ok"; else echo "FAILED (on continue)"; fi
+  SENLAB_BOOTSTRAP_REEXEC=1 exec bash "${SCRIPT_DIR}/bootstrap.sh" "$@"
+fi
+
 cloned=0
 pulled=0
 failed=0
@@ -53,6 +61,19 @@ for repo in "${REPOS[@]}"; do
   fi
 done
 
+# Le .dockerignore du contexte de build (dossier parent) ne vit dans aucun
+# dépôt : on le recopie depuis sen-lab-infra (source de vérité).
+cp "${SCRIPT_DIR}/../docker/build-context.dockerignore" "${PARENT_DIR}/.dockerignore"
+
+# Raccourci ./up.sh dans le dossier parent. C'est un LIEN (pas une copie) :
+# il suit automatiquement les mises à jour de sen-lab-infra.
+ln -sfn "sen-lab-infra/scripts/up.sh" "${PARENT_DIR}/up.sh"
+
 echo ""
 echo "Résumé : ${cloned} cloné(s), ${pulled} mis à jour, ${failed} échec(s)"
+if [ "${failed}" -eq 0 ]; then
+  echo ""
+  echo "Étape suivante, depuis ${PARENT_DIR} :"
+  echo "  ./up.sh"
+fi
 [ "${failed}" -eq 0 ]

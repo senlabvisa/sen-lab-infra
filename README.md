@@ -112,28 +112,37 @@ Si la commande répond avec un numéro de version, c'est bon.
 
 ## Démarrage en 1 commande
 
-### Étape 1 — Cloner les 11 repos
-
-L'écosystème étant en multi-repos, il faut cloner les 11 dépôts dans un même dossier parent. Le script ci-dessous le fait pour toi :
+Quatre commandes, à lancer dans un dossier **vide** :
 
 ```bash
-# Crée un dossier parent et y entrer
-mkdir -p ~/Documents/senlabvisa
-cd ~/Documents/senlabvisa
-
-# Cloner les 11 repos
-for r in shared-types auth-service users-service schools-service \
-         classes-service simulations-service attempts-service \
-         analytics-service gateway web infra; do
-  git clone https://github.com/senlabvisa/sen-lab-$r.git
-done
+mkdir senlabvisa && cd senlabvisa
 ```
 
-À la fin, ton arborescence ressemble à :
+```bash
+git clone https://github.com/senlabvisa/sen-lab-infra.git
+```
+
+```bash
+./sen-lab-infra/scripts/bootstrap.sh
+```
+
+```bash
+./up.sh
+```
+
+- `bootstrap.sh` clone les 10 autres dépôts **côte à côte** dans le dossier courant et crée le raccourci `./up.sh`.
+- `./up.sh` crée le fichier `sen-lab-infra/.env` s'il n'existe pas (valeurs de développement), vérifie que Docker tourne, que les dépôts sont là et que les ports sont libres, puis construit et lance tout.
+
+Quand le script affiche `Tout est lance.`, ouvre **http://localhost:13050** et connecte-toi avec un [compte de test](#comptes-de-test).
+
+L'arborescence obtenue — **c'est elle qui compte**, les images Docker se construisent à partir de ce dossier parent :
 
 ```
 senlabvisa/
-├── sen-lab-shared-types/
+├── up.sh                     ← raccourci vers sen-lab-infra/scripts/up.sh
+├── sen-lab-infra/            ← docker-compose, scripts, documentation
+├── sen-lab-shared-types/     ← DTO TypeScript partagés
+├── sen-lab-gateway/
 ├── sen-lab-auth-service/
 ├── sen-lab-users-service/
 ├── sen-lab-schools-service/
@@ -141,55 +150,35 @@ senlabvisa/
 ├── sen-lab-simulations-service/
 ├── sen-lab-attempts-service/
 ├── sen-lab-analytics-service/
-├── sen-lab-gateway/
-├── sen-lab-web/
-└── sen-lab-infra/
+└── sen-lab-web/              ← le site (Next.js)
 ```
 
-### Étape 2 — Configurer les variables d'environnement
+> Ne clone pas un seul dépôt isolé : aucun ne se lance seul. Le site et les services dépendent de `sen-lab-shared-types` et sont orchestrés par `sen-lab-infra`.
 
-Le fichier `.env` est partagé entre tous les services via Docker Compose. Copie le template fourni :
+**Ce qui se passe au premier lancement :**
+
+1. Docker télécharge les images de base (`node:20-alpine`, `postgres:16-alpine`)
+2. Construction des **9 images** (7 microservices NestJS + gateway + web)
+3. Démarrage de **10 conteneurs** dans l'ordre des dépendances
+4. PostgreSQL devient `healthy`
+5. Chaque service Prisma exécute au démarrage `prisma generate` puis `prisma db push` (création ou mise à jour de son schéma) ; `users-service` et `simulations-service` lancent leur seed (idempotent : 6 comptes de démo, 87 TP)
+6. `up.sh` vérifie la base et relance le seed si elle est vide
+
+**Durée :** 5 à 15 minutes la première fois selon la machine et la connexion ; environ 30 secondes ensuite grâce au cache Docker.
+
+### Mettre à jour son poste
+
+Pour récupérer les dernières modifications de **tous** les dépôts, puis reconstruire :
 
 ```bash
-cp sen-lab-infra/.env.example sen-lab-infra/.env
+./sen-lab-infra/scripts/bootstrap.sh
 ```
-
-Pour le développement local, le fichier par défaut fonctionne tel quel. Pour la production, change au minimum :
-
-- `POSTGRES_PASSWORD` (mot de passe BDD)
-- `JWT_SECRET` et `JWT_REFRESH_SECRET` (au moins 32 caractères chacun)
-- `SEED_ADMIN_PASSWORD` (mot de passe du compte admin par défaut)
-
-### Étape 3 — Récupérer le script de lancement
-
-Le script `up.sh` vit dans le dossier parent (et non dans `sen-lab-infra`) car il pilote l'ensemble. Tu peux le créer manuellement avec le contenu fourni dans `sen-lab-infra/scripts/up.sh.template` ou le télécharger directement :
-
-```bash
-curl -O https://raw.githubusercontent.com/senlabvisa/sen-lab-infra/main/scripts/up.sh
-chmod +x up.sh
-```
-
-### Étape 4 — Lancer la stack
 
 ```bash
 ./up.sh
 ```
 
-**Ce qui se passe au premier lancement :**
-
-1. Docker pull les images de base (`node:20-alpine`, `postgres:16-alpine`, `traefik:v3.1`)
-2. Build des **9 images** Docker (les 7 microservices NestJS + le gateway + le web)
-3. Démarrage de **11 conteneurs** dans l'ordre des dépendances
-4. PostgreSQL se met en healthy
-5. Chaque service Prisma exécute au boot :
-   - `prisma generate` (régénère le client pour l'arch alpine)
-   - `prisma db push` (synchronise le schéma)
-   - Pour `users-service` et `simulations-service` : exécution du seed (idempotent)
-6. Le gateway et le web démarrent quand les services sont up
-
-**Durée :** environ 5 à 10 minutes au premier lancement (téléchargements + build). Aux relances suivantes, environ 30 secondes grâce au cache Docker.
-
-À la fin, le script affiche les URL d'accès et les comptes seedés.
+`bootstrap.sh` met à jour `sen-lab-infra` puis les 10 autres dépôts (`git pull --ff-only`). Le schéma de la base est mis à jour automatiquement au redémarrage des services ; tes données sont conservées.
 
 ---
 
@@ -203,7 +192,7 @@ Une fois `./up.sh` exécuté, tu peux vérifier l'état des conteneurs :
 docker compose -f sen-lab-infra/docker/docker-compose.yml ps
 ```
 
-Tu devrais voir 11 conteneurs `Up` :
+Tu devrais voir 10 conteneurs `Up` :
 
 | Conteneur | Service | Port hôte | Port interne |
 |---|---|---|---|
@@ -217,9 +206,8 @@ Tu devrais voir 11 conteneurs `Up` :
 | `senlab-analytics` | analytics-service | — | 3008 |
 | `senlab-gateway` | API Gateway | **3010** | 3010 |
 | `senlab-web` | Frontend Next.js | **13050** | 3005 |
-| `senlab-traefik` | Reverse proxy (optionnel) | 8080 | 80/443 |
 
-Seuls **3 ports sont exposés sur l'hôte** :
+Seuls **3 ports sont exposés sur l'hôte** (modifiables, voir [Dépannage](#port-already-in-use)) :
 
 - `5432` (PostgreSQL — pour pouvoir y accéder avec un client comme DBeaver ou TablePlus)
 - `3010` (API Gateway — appelé par le navigateur)
@@ -234,7 +222,6 @@ Les autres services communiquent entre eux par le réseau Docker `senlab-net` (r
 | http://localhost:13050 | Frontend Sen Lab Visa (interface utilisateur) |
 | http://localhost:3010 | API Gateway (endpoints REST) |
 | http://localhost:3010/health | Statut du gateway et des services downstream |
-| http://localhost:8080 | Dashboard Traefik (optionnel) |
 | postgres://senlab@localhost:5432/senlab | Base de données |
 
 ---
@@ -314,7 +301,12 @@ JWT_REFRESH_SECRET=change-me-too-at-least-32-characters-long
 JWT_ACCESS_TTL=900           # access token : 15 minutes
 JWT_REFRESH_TTL=604800       # refresh token : 7 jours
 
-# URL gateway côté navigateur (bakée au build du frontend)
+# Ports exposés sur ta machine (change-les si l'un est déjà pris)
+SENLAB_WEB_PORT=13050
+SENLAB_API_PORT=3010
+SENLAB_DB_PORT=5432
+
+# URL gateway côté navigateur (bakée au build du frontend) — même port que SENLAB_API_PORT
 NEXT_PUBLIC_GATEWAY_URL=http://localhost:3010
 
 # Compte admin créé au premier seed
@@ -402,7 +394,28 @@ Le plus souvent, c'est un problème de connexion à Postgres ou de variable d'en
 
 ### "port already in use"
 
-Un autre process occupe les ports 5432, 3010 ou 13050. Soit tu l'arrêtes, soit tu changes le mapping dans `sen-lab-infra/docker/docker-compose.yml`.
+`./up.sh` le détecte avant de lancer et indique quel programme occupe le port. Soit tu l'arrêtes, soit tu choisis un autre port dans `sen-lab-infra/.env` :
+
+```env
+SENLAB_WEB_PORT=13051   # au lieu de 13050
+SENLAB_API_PORT=3011    # au lieu de 3010 ; mets alors aussi :
+NEXT_PUBLIC_GATEWAY_URL=http://localhost:3011
+SENLAB_DB_PORT=5433     # au lieu de 5432 (fréquent si tu as déjà un Postgres local)
+```
+
+Relance ensuite `./up.sh` (le site est reconstruit si `NEXT_PUBLIC_GATEWAY_URL` change).
+
+### Le build échoue alors que ça marche chez un collègue
+
+Les images se construisent depuis le dossier parent `senlabvisa/`. Son fichier `.dockerignore` empêche d'y embarquer les `node_modules`, `.next` et `.env` de ta machine (binaires macOS/Windows incompatibles avec Linux). Il est recopié automatiquement depuis `sen-lab-infra/docker/build-context.dockerignore` par `bootstrap.sh` et `up.sh`. Si tu lances `docker compose` à la main, passe d'abord une fois par `./up.sh`.
+
+### Le tableau de bord Traefik
+
+Il ne sert à rien en développement (aucun service n'y est routé) et n'est plus lancé par défaut. Pour l'ouvrir quand même :
+
+```bash
+docker compose -f sen-lab-infra/docker/docker-compose.yml --env-file sen-lab-infra/.env --profile proxy up -d traefik
+```
 
 ### Mot de passe oublié
 
@@ -417,7 +430,7 @@ sen-lab-infra/
 ├── docker/
 │   ├── docker-compose.yml         # 11 services orchestrés
 │   ├── docker-compose.prod.yml    # override prod (TLS, restart always)
-│   └── traefik/                   # config additionnelle traefik
+│   └── build-context.dockerignore # .dockerignore du dossier parent (recopié par les scripts)
 ├── docs/
 │   ├── ARCHITECTURE.md            # vue d'ensemble stack + 11 repos
 │   ├── PRD_SenLabVisa.md          # produit
@@ -428,7 +441,8 @@ sen-lab-infra/
 │   ├── Glossaire_Local.md         # contextualisation culturelle
 │   └── TP_Scenarios_Master.md     # manuel de scénarisation TP
 ├── scripts/
-│   ├── bootstrap.sh               # clone/pull tous les repos frères
+│   ├── bootstrap.sh               # clone/met à jour tous les dépôts + crée ./up.sh
+│   ├── up.sh                      # lance et pilote la stack (voir plus haut)
 │   └── env-init.sh                # génère .env avec secrets aléatoires
 ├── .env.example
 └── README.md                      # ce fichier
@@ -438,7 +452,7 @@ sen-lab-infra/
 
 ## Roadmap
 
-- **Phase 0 (terminée)** — Architecture microservices, 3 TP pilotes, UI skillzone-style, Docker Compose
+- **Phase 0 (terminée)** — Architecture microservices, 87 TP de la 6ème à la Terminale en 3D (kit lab3d), atlas anatomique 3D, Docker Compose
 - **Phase 1** — Déploiement pilote dans 3 lycées dakarois, ajout de 10 TP supplémentaires
 - **Phase 2** — Builder permettant aux enseignants de créer leurs propres TP
 - **Phase 3** — Tests pilotes en zone rurale (mode 100 % offline)
@@ -456,7 +470,7 @@ Chaque TP est conçu autour d'un contexte local concret pour rendre la science p
 | Photosynthèse | 4ème | Élodée des mares du Saloum |
 | Théorème de Pythagore | 4ème | La corde 3-4-5 du maçon de Thiès |
 
-Plus de 60 TP alignés sur le programme officiel sont planifiés pour les phases suivantes (voir `docs/Curriculum_Referentiel.md`).
+87 TP alignés sur le programme officiel sont disponibles, de la 6ème à la Terminale (voir `docs/Curriculum_Referentiel.md`).
 
 ---
 

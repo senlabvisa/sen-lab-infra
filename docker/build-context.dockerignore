@@ -1,0 +1,55 @@
+# =====================================================================
+# .dockerignore du CONTEXTE DE BUILD (le dossier parent senlabvisa/).
+#
+# Les 9 images se construisent avec `context: ../..`, c'est-à-dire le
+# dossier qui contient les 11 dépôts côte à côte. Ce dossier n'appartient
+# à aucun dépôt : son .dockerignore ne peut donc pas y être versionné.
+#
+# La source de vérité est CE fichier. `scripts/bootstrap.sh` et
+# `scripts/up.sh` le recopient en `../.dockerignore` à chaque lancement.
+# Ne modifie pas la copie à la racine : elle serait écrasée.
+#
+# Pourquoi c'est vital : sans lui, un `pnpm install` lancé sur la machine
+# hôte (macOS, Windows) enverrait ses node_modules dans l'image Linux.
+# Résultat : binaires natifs incompatibles (SWC de Next.js, moteurs Prisma,
+# argon2) et `next build` ou le démarrage des services qui échouent.
+# =====================================================================
+
+# Artefacts de build et dépendances de l'hôte
+**/node_modules
+**/dist
+**/.next
+**/build
+**/coverage
+**/.turbo
+**/.cache
+**/*.tsbuildinfo
+
+# IDE / OS
+**/.DS_Store
+**/.idea
+**/.vscode
+**/.git
+**/.gitignore
+
+# Variables d'environnement locales : jamais dans une image.
+# Les services reçoivent leur configuration via docker-compose.
+**/.env
+**/.env.*
+!**/.env.example
+
+# Logs
+**/*.log
+
+# Fichiers de tests
+**/*.spec.ts
+**/*.test.ts
+**/test/
+
+# Outillage et documentation inutiles aux builds
+sen-lab-infra/
+**/.agents/
+**/.claude/
+tasks/
+**/*.md
+!**/README.md

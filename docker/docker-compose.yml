@@ -3,14 +3,14 @@ name: senlab
 # =====================================================================
 # Sen Lab Visa — stack complète, lancée d'une seule commande :
 #
-#   ./up.sh         (à la racine senlabvisa/)        — recommandé
+#   ./sen-lab-infra/scripts/up.sh                    — recommandé
 #   docker compose -f sen-lab-infra/docker/docker-compose.yml --env-file sen-lab-infra/.env up -d --build
 #
-# Ports exposés sur l'hôte :
-#   5432  → postgres
-#   3010  → gateway (utilisé par le frontend pour les appels API)
-#   13050 → web (Next.js)
-#   8080  → traefik dashboard (optionnel)
+# Ports exposés sur l'hôte (modifiables dans sen-lab-infra/.env) :
+#   5432  → postgres   (SENLAB_DB_PORT)
+#   3010  → gateway    (SENLAB_API_PORT, appelé par le navigateur)
+#   13050 → web        (SENLAB_WEB_PORT)
+#   8080  → traefik    (SENLAB_TRAEFIK_PORT, facultatif : profil "proxy")
 #
 # Les services applicatifs communiquent entre eux via le réseau Docker
 # `senlab-net` (résolution DNS par nom de service).
@@ -35,7 +35,7 @@ services:
     networks:
       - senlab-net
     ports:
-      - "5432:5432"
+      - "${SENLAB_DB_PORT:-5432}:5432"
 
   auth-service:
     build:
@@ -193,7 +193,7 @@ services:
       - analytics-service
     networks: [senlab-net]
     ports:
-      - "3010:3010"
+      - "${SENLAB_API_PORT:-3010}:3010"
 
   web:
     build:
@@ -212,10 +212,14 @@ services:
       - gateway
     networks: [senlab-net]
     ports:
-      - "13050:3005"
+      - "${SENLAB_WEB_PORT:-13050}:3005"
 
+  # Facultatif en developpement : aucun service n'y est route, il n'expose
+  # qu'un tableau de bord. Demarrage a la demande :
+  #   docker compose ... --profile proxy up -d traefik
   traefik:
     image: traefik:v3.1
+    profiles: [proxy]
     container_name: senlab-traefik
     restart: unless-stopped
     command:
@@ -226,7 +230,7 @@ services:
       - --api.insecure=true
       - --log.level=INFO
     ports:
-      - "8080:8080"
+      - "${SENLAB_TRAEFIK_PORT:-8080}:8080"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
     networks:
