@@ -17,11 +17,12 @@ gen_secret() {
 
 cp "${ROOT}/.env.example" "${ROOT}/.env"
 
-if command -v gsed >/dev/null; then SED="gsed"; else SED="sed"; fi
+# `sed -i.bak` fonctionne avec le sed GNU (Linux) comme avec celui de macOS.
+set_var() { sed -i.bak "s|^$1=.*|$1=$2|" "${ROOT}/.env" && rm -f "${ROOT}/.env.bak"; }
 
-"${SED}" -i "s|^JWT_SECRET=.*|JWT_SECRET=$(gen_secret)|" "${ROOT}/.env"
-"${SED}" -i "s|^JWT_REFRESH_SECRET=.*|JWT_REFRESH_SECRET=$(gen_secret)|" "${ROOT}/.env"
-"${SED}" -i "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(gen_secret)|" "${ROOT}/.env"
+set_var JWT_SECRET "$(gen_secret)"
+set_var JWT_REFRESH_SECRET "$(gen_secret)"
+set_var POSTGRES_PASSWORD "$(gen_secret)"
 
 echo ".env généré dans ${ROOT}/.env"
 echo "Modifie les valeurs marquées 'change-me' avant déploiement prod."

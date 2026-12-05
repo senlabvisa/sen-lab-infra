@@ -46,19 +46,93 @@ else
   exit 1
 fi
 
+# Dossier parent qui contient les 11 depots : c'est le CONTEXTE de build Docker.
+ROOT_DIR="$(cd "$INFRA_DIR/.." && pwd)"
+
+# Son .dockerignore ne peut vivre dans aucun depot : on le recopie depuis
+# sen-lab-infra (source de verite) a chaque lancement. Sans lui, des
+# node_modules installes sur l'hote partiraient dans les images Linux.
+cp "$INFRA_DIR/docker/build-context.dockerignore" "$ROOT_DIR/.dockerignore"
+
 ENV_FILE="$INFRA_DIR/.env"
 if [ ! -f "$ENV_FILE" ]; then
-  echo "Erreur : $ENV_FILE introuvable." >&2
-  echo "Lance : cp $INFRA_DIR/.env.example $ENV_FILE" >&2
-  exit 1
+  cp "$INFRA_DIR/.env.example" "$ENV_FILE"
+  echo "[config] .env absent : cree a partir de .env.example (valeurs de developpement)."
+  echo "[config] Pour la production, change les secrets dans $ENV_FILE"
 fi
 
+# Lit UNE cle du .env sans l'executer : un `source` casserait sur une valeur
+# non quotee avec espace (ex. SEED_ADMIN_FULLNAME=Super Admin).
+env_get() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 | sed -e 's/\r$//' -e 's/^"//' -e 's/"$//' -e "s/[[:space:]]*#.*$//"; }
+
+WEB_PORT="$(env_get SENLAB_WEB_PORT)";  WEB_PORT="${WEB_PORT:-13050}"
+API_PORT="$(env_get SENLAB_API_PORT)";  API_PORT="${API_PORT:-3010}"
+DB_PORT="$(env_get SENLAB_DB_PORT)";    DB_PORT="${DB_PORT:-5432}"
+NEXT_PUBLIC_GATEWAY_URL="$(env_get NEXT_PUBLIC_GATEWAY_URL)"
+POSTGRES_USER="$(env_get POSTGRES_USER)"
+POSTGRES_DB="$(env_get POSTGRES_DB)"
+
 COMPOSE="docker compose -f $INFRA_DIR/docker/docker-compose.yml --env-file $ENV_FILE"
+
+# ---------------------------------------------------------------------
+# Verifications avant lancement : on explique le probleme au lieu de
+# laisser Docker echouer avec un message obscur.
+# ---------------------------------------------------------------------
+REPOS="sen-lab-shared-types sen-lab-gateway sen-lab-auth-service sen-lab-users-service \
+sen-lab-schools-service sen-lab-classes-service sen-lab-simulations-service \
+sen-lab-attempts-service sen-lab-analytics-service sen-lab-web"
+
+port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
+preflight() {
+  local ok=1
+
+  if ! docker info >/dev/null 2>&1; then
+    echo "[erreur] Docker ne repond pas. Lance Docker Desktop, attends qu'il soit pret, puis relance." >&2
+    exit 1
+  fi
+
+  local missing=""
+  for r in $REPOS; do
+    [ -d "$ROOT_DIR/$r" ] || missing="$missing $r"
+  done
+  if [ -n "$missing" ]; then
+    echo "[erreur] Depots manquants dans $ROOT_DIR :$missing" >&2
+    echo "         Lance : $INFRA_DIR/scripts/bootstrap.sh" >&2
+    exit 1
+  fi
+
+  # Un port deja pris par NOS conteneurs (relance) est normal ; par autre chose, non.
+  local spec name port var owner
+  for spec in "web:$WEB_PORT:SENLAB_WEB_PORT" "api:$API_PORT:SENLAB_API_PORT" "postgres:$DB_PORT:SENLAB_DB_PORT"; do
+    name="${spec%%:*}"; port="${spec#*:}"; port="${port%%:*}"; var="${spec##*:}"
+    if port_busy "$port"; then
+      owner="$(docker ps --filter "publish=$port" --format '{{.Names}}' | head -1)"
+      case "$owner" in
+        senlab-*) ;;
+        *)
+          echo "[erreur] Le port $port ($name) est deja utilise par : ${owner:-un programme hors Docker}." >&2
+          echo "         Arrete-le, ou choisis un autre port : ajoute $var=<port> dans $ENV_FILE" >&2
+          ok=0 ;;
+      esac
+    fi
+  done
+  [ "$ok" = 1 ] || exit 1
+
+  # Le navigateur appelle l'API via NEXT_PUBLIC_GATEWAY_URL, gravee dans le site au build.
+  case "${NEXT_PUBLIC_GATEWAY_URL:-}" in
+    *":$API_PORT"|*":$API_PORT/") ;;
+    *)
+      echo "[attention] NEXT_PUBLIC_GATEWAY_URL=${NEXT_PUBLIC_GATEWAY_URL:-<vide>} ne pointe pas sur le port $API_PORT." >&2
+      echo "            Mets NEXT_PUBLIC_GATEWAY_URL=http://localhost:$API_PORT dans $ENV_FILE, sinon le site n'atteindra pas l'API." >&2 ;;
+  esac
+}
 
 cmd="${1:-up}"
 
 case "$cmd" in
   up|"")
+    preflight
     echo "Lancement de Sen Lab Visa..."
     $COMPOSE up -d --build
 
@@ -130,10 +204,9 @@ case "$cmd" in
 
     echo ""
     echo "Tout est lance."
-    echo "  Web      -> http://localhost:13050"
-    echo "  API      -> http://localhost:3010"
-    echo "  Postgres -> postgres://senlab@localhost:5432/senlab"
-    echo "  Traefik  -> http://localhost:8080"
+    echo "  Web      -> http://localhost:$WEB_PORT"
+    echo "  API      -> http://localhost:$API_PORT"
+    echo "  Postgres -> postgres://${POSTGRES_USER:-senlab}@localhost:$DB_PORT/${POSTGRES_DB:-senlab}"
     echo ""
     echo "Comptes seedes (mode dev) :"
     echo "  Eleve         lycee-limamou/moussa      / moussa123"
@@ -172,6 +245,7 @@ case "$cmd" in
 
   rebuild)
     svc="${2:?Indique le service a rebuilder (ex: ./up.sh rebuild web)}"
+    docker info >/dev/null 2>&1 || { echo "[erreur] Docker ne repond pas. Lance Docker Desktop." >&2; exit 1; }
     echo "Rebuild $svc..."
     $COMPOSE up -d --build --no-deps "$svc"
     ;;
