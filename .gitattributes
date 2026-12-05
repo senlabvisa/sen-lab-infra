@@ -1,0 +1,6 @@
+# Fins de ligne LF dans le dépôt ET à chaque clonage, quel que soit le système.
+# Les scripts (scripts/*.sh) et le .env sont lus par bash et Docker : avec les
+# fins de ligne Windows (CRLF, appliquées par défaut par Git pour Windows), ils
+# échouent (« $'\r': command not found », variables polluées par un \r).
+* text=auto eol=lf
+*.sh text eol=lf
